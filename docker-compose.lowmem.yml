@@ -1,0 +1,14 @@
+# Low-memory mode: one job at a time, a single-thread face/search AI that frees memory quickly,
+# and a 2 GB memory cap on the AI part so a spike can't take the whole server down.
+services:
+  immich-server:
+    environment:
+      IMMICH_CONFIG_FILE: /config/immich-lowmem.json
+    volumes:
+      - ./immich-lowmem.json:/config/immich-lowmem.json:ro
+  immich-machine-learning:
+    environment:
+      MACHINE_LEARNING_WORKERS: 1
+      MACHINE_LEARNING_REQUEST_THREADS: 1
+      MACHINE_LEARNING_MODEL_TTL: 60
+    mem_limit: 2g          # sized for an 8 GB PC; it can also use swap
