@@ -4,6 +4,7 @@ cd /d "%~dp0"
 call "%~dp0_paths.bat" || (pause & exit /b 1)
 set /p APPVER=<"%~dp0VERSION"
 if /i "%~1"=="update-immich" goto updateimmich
+if /i "%~1"=="start" goto start
 :menu
 cls
 echo ==========================================
@@ -43,7 +44,9 @@ if "%c%"=="0" exit /b 0
 goto menu
 
 :start
+call :ensuredb || goto done
 docker compose up -d immich-server immich-machine-learning redis database || goto done
+> "%~dp0last-pc.txt" echo %COMPUTERNAME%
 echo Waiting for Immich to come up...
 timeout /t 20 >nul
 start "" http://localhost:2283
@@ -53,6 +56,11 @@ echo Do not type E:\ or any drive letter there.
 goto done
 
 :stop
+docker exec immich_postgres pg_isready -U postgres >nul 2>&1
+if not errorlevel 1 (
+  echo Saving a backup of your library to the HDD so any PC can pick it up...
+  docker exec immich_postgres sh /photosorter/db-tools.sh backup
+)
 docker compose --profile tools down
 echo Stopped. Safe to unplug the HDD.
 goto done
@@ -138,6 +146,57 @@ echo Low-memory mode is now %LOWMEM%. Restarting Immich so it takes effect...
 docker compose -f docker-compose.yml -f docker-compose.lowmem.yml down
 docker compose up -d immich-server immich-machine-learning redis database
 goto done
+
+:ensuredb
+rem Moving between PCs: the database lives on each PC, its backups live on the HDD.
+rem If this PC has no database yet, or the HDD was last used on another PC, load the newest backup from the HDD.
+set "LASTPC="
+if exist "%~dp0last-pc.txt" set /p LASTPC=<"%~dp0last-pc.txt"
+set "NEWEST="
+for /f "delims=" %%F in ('dir /b /a-d /o-d "%~dp0library\backups\*.sql.gz" 2^>nul') do if not defined NEWEST set "NEWEST=%%F"
+docker volume inspect immich_pgdata >nul 2>&1
+if errorlevel 1 (
+  if defined NEWEST (
+    echo New PC: loading your library from the HDD, nothing needs rescanning...
+    goto restoredb
+  )
+  exit /b 0
+)
+if not defined LASTPC exit /b 0
+if /i "%LASTPC%"=="%COMPUTERNAME%" exit /b 0
+if not defined NEWEST exit /b 0
+echo This HDD was last used on %LASTPC%. Loading the newer library from the HDD...
+docker compose up -d database
+call :waitdb || exit /b 1
+echo Keeping a copy of this PC's older library first, just in case...
+docker exec immich_postgres sh /photosorter/db-tools.sh backup stale-%COMPUTERNAME%
+docker compose --profile tools down
+docker volume rm immich_pgdata >nul
+goto restoredb
+
+:restoredb
+echo Restoring from %NEWEST% (a few minutes)...
+docker compose create immich-server immich-machine-learning redis database
+docker compose start database
+call :waitdb || exit /b 1
+docker exec immich_postgres sh /photosorter/db-tools.sh restore "%NEWEST%"
+if errorlevel 1 (
+  echo.
+  echo Restore failed. Nothing on the HDD was changed. Choose 11 and send logs.txt for help.
+  docker compose down
+  docker volume rm immich_pgdata >nul 2>&1
+  exit /b 1
+)
+echo Library restored. Your albums, people and settings are back.
+exit /b 0
+
+:waitdb
+for /l %%i in (1,1,60) do (
+  docker exec immich_postgres pg_isready -U postgres >nul 2>&1 && exit /b 0
+  timeout /t 2 >nul
+)
+echo The database did not start in time.
+exit /b 1
 
 :done
 echo.

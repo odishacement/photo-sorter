@@ -72,6 +72,9 @@ services:
       # Do not edit the next line. If you want to change the database storage location on your system, edit the value of DB_DATA_LOCATION in the .env file
       # On Windows the database must live in a Docker volume (Immich docs). Daily DB backups still go to the HDD under library/backups
       - pgdata:/var/lib/postgresql/data
+      # Backups on the HDD (Immich's daily ones + one saved at every Stop) and the backup/restore helper
+      - ${UPLOAD_LOCATION}/backups:/backups
+      - ./db-tools.sh:/photosorter/db-tools.sh:ro
     shm_size: 128mb
     restart: on-failure  # comes back by itself after a crash; stays off after Stop
     healthcheck:

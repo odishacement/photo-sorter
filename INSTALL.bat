@@ -2,6 +2,8 @@
 title Photo Sorter - Install
 cd /d "%~dp0"
 echo ===== Photo Sorter installer =====
+rem Give Docker a safe share of RAM on this PC (only if not set already)
+call "%~dp0SET-WSL-MEMORY.bat" quiet
 rem Docker Desktop needs WSL (Windows Subsystem for Linux). Install it first if it is missing.
 wsl --status >nul 2>&1
 if errorlevel 1 (
@@ -34,4 +36,4 @@ echo Creating a "Photo Sorter" shortcut on your desktop...
 powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Photo Sorter.lnk'); $s.TargetPath='%~dp0PhotoSorter.bat'; $s.WorkingDirectory='%~dp0'; $s.Save()"
 echo.
 echo Install finished. Starting Photo Sorter...
-call "%~dp0PhotoSorter.bat"
+call "%~dp0PhotoSorter.bat" start

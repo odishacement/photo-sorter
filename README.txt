@@ -75,10 +75,18 @@ EXACT DUPLICATES (same file copied twice)
 - To remove them from the HDD: Czkawka (https://github.com/qarmin/czkawka) > Duplicate Files >
   Move to a folder, check it, delete it. Then Scan again in Immich.
 
+USING THE HDD ON ANOTHER PC
+- On the new PC, double-click INSTALL.bat once (it sets up WSL and Docker, which live on each PC).
+- Then Start. Photo Sorter sees the PC is new and loads your whole library (albums, people,
+  settings) from the newest backup on the HDD. Your photos folder setting comes along too.
+  Nothing needs rescanning.
+- Moving back and forth works the same way: it always loads the newest library from the HDD.
+- Always use 2 (Stop) before unplugging: Stop saves a fresh backup to the HDD. If you just unplug,
+  the other PC gets the last backup instead (Immich also makes one daily at 2 AM if the PC is on).
+
 WHERE THINGS ARE STORED
 - PhotoSorter\library : thumbnails, playable video copies, daily database backups
   (library\backups). Roughly 10-20% of your collection's size.
 - PhotoSorter\bestshot-data : best-shot index, report and the rejects folder.
-- Immich's database sits in a Docker volume on the PC (Immich requires this on Windows).
-  On a new PC, restore it from library\backups:
-  https://docs.immich.app/administration/backup-and-restore
+- Immich's database sits in a Docker volume on each PC (Immich requires this on Windows).
+  Its backups are in library\backups on the HDD and are loaded automatically on another PC.
