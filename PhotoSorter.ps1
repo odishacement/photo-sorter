@@ -350,6 +350,7 @@ $btnStop.Add_Click({
             # Run the eject helper from TEMP, not from the HDD, after this window has closed
             $helper = Join-Path $env:TEMP 'photosorter-eject.ps1'
             Copy-Item "$AppDir\_eject.ps1" $helper -Force
+            if (Test-Path "$AppDir\_noindex.ps1") { Copy-Item "$AppDir\_noindex.ps1" (Join-Path $env:TEMP 'photosorter-noindex.ps1') -Force }
             Start-Process powershell -WorkingDirectory $env:TEMP -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $helper, '-Drive', $drive, '-WaitPid', $PID
             Set-Location $env:TEMP
             $statusTimer.Stop()

@@ -29,6 +29,8 @@ if errorlevel 1 (
   pause & exit /b 0
 )
 call "%~dp0_paths.bat" || (pause & exit /b 1)
+echo Turning off Windows Search indexing for this HDD (it blocks safe unplug) - click YES if asked...
+powershell -NoProfile -Command "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','%~dp0_noindex.ps1','-Drive','%~d0'"
 echo Downloading Immich and building the best-shot tool (first time only, about 2-3 GB)...
 docker compose pull immich-server immich-machine-learning redis database || (pause & exit /b 1)
 docker compose --profile tools build bestshot || (pause & exit /b 1)

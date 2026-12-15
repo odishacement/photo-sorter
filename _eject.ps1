@@ -1,34 +1,107 @@
 # Safe unplug helper. Runs from %TEMP% (not from the HDD) after Photo Sorter has closed.
-# Shuts down Docker and WSL (they keep the HDD open), closes Explorer windows on the HDD, then ejects it.
+# 1. Shuts down Docker and WSL (they keep the HDD mounted) and closes Explorer windows on the HDD.
+# 2. Tries to eject. If Windows refuses, it reads Windows' own record of WHICH program blocked it
+#    (System log, event 225) and offers to close that program, then tries again.
 param([string]$Drive, [int]$WaitPid = 0)
 Add-Type -AssemblyName System.Windows.Forms
 Set-Location $env:TEMP
-function Say($msg, $icon = 'Information') { [System.Windows.Forms.MessageBox]::Show($msg, 'Photo Sorter - safe unplug', 'OK', $icon) | Out-Null }
+[Environment]::CurrentDirectory = $env:TEMP
+$Drive = $Drive.TrimEnd('\')
+$title = 'Photo Sorter - safe unplug'
+function Say($msg, $icon = 'Information') { [System.Windows.Forms.MessageBox]::Show($msg, $title, 'OK', $icon) | Out-Null }
+function Ask($msg) { [System.Windows.Forms.MessageBox]::Show($msg, $title, 'YesNo', 'Question') -eq 'Yes' }
+function Gone { -not (Test-Path "$Drive\") }
 
 if ($WaitPid) { try { Wait-Process -Id $WaitPid -Timeout 30 -ErrorAction SilentlyContinue } catch {} }
+$started = Get-Date
 
-# 1. Quit Docker Desktop and shut down WSL, which keep the HDD mounted
-Get-Process -Name 'Docker Desktop', 'com.docker.backend', 'com.docker.build', 'com.docker.proxy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# --- 0. Windows Search indexing keeps photos open; offer to switch it off for this HDD (once, needs admin) ---
+try {
+    $vol = Get-CimInstance Win32_Volume -Filter "DriveLetter='$Drive'" -ErrorAction Stop
+    if ($vol.IndexingEnabled) {
+        if (Ask "Windows Search is indexing the HDD, which often keeps it 'in use'.`r`n`r`nTurn off indexing for this HDD? (Asks for admin once. Your photos are not affected.)") {
+            $h = Join-Path $env:TEMP 'photosorter-noindex.ps1'
+            $src = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'photosorter-noindex.ps1'
+            if (Test-Path $src) { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $h, '-Drive', $Drive }
+            Get-Process SearchProtocolHost, SearchFilterHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+    }
+} catch {}
+
+# --- 1. release the usual holders ---
+Get-Process -Name 'Docker Desktop', 'com.docker.backend', 'com.docker.build', 'com.docker.proxy', 'com.docker.dev-envs' -ErrorAction SilentlyContinue |
+    Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 & wsl.exe --shutdown 2>$null
 Start-Sleep -Seconds 3
-
-# 2. Close Explorer windows that show the HDD
 $shell = New-Object -ComObject Shell.Application
-$prefix = 'file:///' + $Drive.TrimEnd('\').Replace('\', '/')
+$prefix = 'file:///' + $Drive.Replace('\', '/')
 foreach ($w in @($shell.Windows())) {
     try { if ($w.LocationURL -and $w.LocationURL.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { $w.Quit() } } catch {}
 }
 Start-Sleep -Seconds 1
 
-# 3. Eject, with a few tries
-for ($i = 0; $i -lt 4; $i++) {
-    try { $shell.Namespace(17).ParseName($Drive.TrimEnd('\')).InvokeVerb('Eject') } catch {}
-    Start-Sleep -Seconds 4
-    if (-not (Test-Path ($Drive.TrimEnd('\') + '\'))) {
-        Say "You can unplug the HDD now.`r`n`r`nNext time, open Docker Desktop first or just press Start in Photo Sorter; it opens Docker for you."
+function Try-Eject {
+    try { $shell.Namespace(17).ParseName($Drive).InvokeVerb('Eject') } catch {}
+    for ($i = 0; $i -lt 6; $i++) { Start-Sleep -Seconds 1; if (Gone) { return $true } }
+    return $false
+}
+
+function Blockers {
+    # Windows writes event 225 ("The application ... with process id N stopped the removal or ejection") when an eject is refused
+    $list = @()
+    try {
+        $ev = Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 225; StartTime = $started } -ErrorAction Stop
+        foreach ($e in $ev) {
+            $pidVal = $null; $path = $null
+            if ($e.Message -match 'process id (\d+)') { $pidVal = [int]$Matches[1] }
+            if ($e.Message -match 'application (.+?) with process id') { $path = $Matches[1].Trim() }
+            if ($pidVal -ne $null) { $list += [pscustomobject]@{ Id = $pidVal; Path = $path } }
+        }
+    } catch {}
+    $list | Sort-Object Id -Unique
+}
+
+for ($round = 1; $round -le 4; $round++) {
+    if (Try-Eject) {
+        Say 'You can unplug the HDD now.'
         exit 0
     }
+    $blockers = @(Blockers)
+    if ($blockers.Count -eq 0) {
+        if ($round -lt 4) { Start-Sleep -Seconds 5; continue }
+        break
+    }
+    foreach ($b in $blockers) {
+        $p = Get-Process -Id $b.Id -ErrorAction SilentlyContinue
+        if (-not $p) { continue }
+        $name = $p.ProcessName
+        if ($b.Id -eq 4 -or $name -eq 'System') {
+            # Windows itself (usually finishing a write or the search index); give it a moment
+            Start-Sleep -Seconds 10
+            continue
+        }
+        if ($name -eq 'explorer') {
+            # Explorer keeps photo thumbnails open; restarting it is harmless (taskbar blinks)
+            Stop-Process -Id $b.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+            Start-Sleep -Seconds 2
+            continue
+        }
+        $desc = if ($p.Description) { "$($p.Description) ($name)" } else { $name }
+        if (Ask "Windows says '$desc' is still using the HDD.`r`n`r`nClose it now so the HDD can be ejected?`r`n(Save any work in it first.)") {
+            Stop-Process -Id $b.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+        } else {
+            Say "OK. Close '$desc' yourself, then eject the HDD with 'Safely Remove Hardware' near the clock."
+            exit 1
+        }
+    }
 }
-Say ("Windows still says the HDD ($Drive) is in use.`r`n`r`nClose any program that has a photo or folder from the HDD open (photo viewer, Explorer, antivirus scan), " +
-     "then use 'Safely Remove Hardware' (the USB icon near the clock).`r`nIf it still refuses, shut down the PC and unplug the HDD after it is off - that is always safe.") 'Warning'
+
+$names = (@(Blockers) | ForEach-Object { $p = Get-Process -Id $_.Id -ErrorAction SilentlyContinue; if ($p) { $p.ProcessName } else { $_.Path } }) -join ', '
+if (-not $names) { $names = 'not reported by Windows' }
+Say ("Windows still won't release the HDD ($Drive).`r`nProgram holding it: $names`r`n`r`n" +
+     "Wait a minute and try 'Safely Remove Hardware' near the clock. If it still refuses, shut down the PC and unplug the HDD once it is off; that is always safe.") 'Warning'
+exit 1
