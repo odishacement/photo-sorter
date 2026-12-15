@@ -16,41 +16,25 @@ INSTALL (once)
      without the drive letter, so a changing letter is fine.
    - It downloads everything and puts a "Photo Sorter" shortcut on the desktop.
 
-EVERY DAY: double-click PhotoSorter.bat (or the desktop shortcut) and pick from the menu.
-Docker Desktop must be open first.
+EVERY DAY: double-click the "Photo Sorter" shortcut on the desktop (or PhotoSorter.bat on the HDD).
+The Photo Sorter window opens. It shows a live status panel (Docker, photo library, low-memory mode,
+photos folder, best-shot progress, last backup) and big buttons:
 
-  1 Start   - opens http://localhost:2283 (timeline, People, Map, search, albums, videos)
-  2 Stop    - always do this before unplugging the HDD
-  3 Update everything - the update button. Downloads the newest Photo Sorter scripts from
-              github.com/odishacement/photo-sorter, then the newest Immich v3 and best-shot tool.
-              Your settings, photos, thumbnails and best-shot data are kept.
-  4 Best shots, next batch - looks at the next 100 photos only (a minute or two) and opens
-                    report.html: green = keep, red = would be moved. Moves nothing.
-  5 Apply this batch - moves the red ones to PhotoSorter\bestshot-data\_similar_rejects
-    Repeat 4 then 5 as often as you like; it remembers where it stopped, even after a restart.
-  6 Undo last Apply  - puts them all back
-  7 Open rejects folder - look through, then delete it yourself when happy
-  8 Change photos folder
-  9 Start over from the first photo (e.g. after adding new photos)
- 10 Check ALL photos in one long run (hours for lakhs of photos, can be stopped and resumed)
- 11 Status and error log - saves logs.txt (opens in Notepad) to send when something goes wrong
- 12 Low-memory mode ON/OFF - ON by default: one job at a time and a memory cap on the AI part.
-    Slower, but stops "Server Offline" crashes on PCs with little RAM. While it is ON, the
-    job settings in Immich's Administration page are locked.
+  Your photos
+    Open Photos          - opens the Google Photos style view (timeline, People, Map, search)
+    Start                - turns the photo library on (opens Docker Desktop for you if needed)
+    Stop & safe unplug   - saves a backup to the HDD, stops everything, and offers to eject the HDD
+  Best shots
+    Check next 100       - checks the next 100 photos; opens a report (green = keep, red = would move)
+    Apply this batch     - moves the red ones to bestshot-data\_similar_rejects (nothing is deleted)
+    Undo last apply, Open rejects, Check all, Start over from first photo
+    Keep per group       - keep the best 1 or 2 of each group of similar clicks
+  Settings and help
+    Update everything    - newest Photo Sorter + newest photo library; keeps your photos and settings
+    Low-memory mode      - ON by default; slower but stable on 8 GB PCs
+    Change photos folder, Save error log (send logs.txt when something goes wrong), Help, Open Docker
 
-IF THE SERVER KEEPS GOING OFFLINE
-- Make sure low-memory mode is ON (shown at the top of the menu).
-- Run SET-WSL-MEMORY.bat once: gives Docker a fixed RAM share plus 8 GB swap.
-  9 Start over from the first photo (e.g. after adding new photos)
- 10 Check ALL photos in one long run (hours for lakhs of photos, can be stopped and resumed)
- 11 Status and error log - saves logs.txt (opens in Notepad) to send when something goes wrong
- 12 Low-memory mode ON/OFF - ON by default: one job at a time and a memory cap on the AI part.
-    Slower, but stops "Server Offline" crashes on PCs with little RAM. While it is ON, the
-    job settings in Immich's Administration page are locked.
-
-IF THE SERVER KEEPS GOING OFFLINE
-- Make sure low-memory mode is ON (shown at the top of the menu).
-- Run SET-WSL-MEMORY.bat once: gives Docker a fixed RAM share plus 8 GB swap.
+The old text menu is still there if you need it: run  PhotoSorter.bat menu
 
 FIRST TIME IN IMMICH
 - Create your account. Then Administration > External Libraries > Create library >

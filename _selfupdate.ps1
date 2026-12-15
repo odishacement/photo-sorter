@@ -30,4 +30,9 @@ try {
     Write-Host "Could not update the Photo Sorter scripts: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host 'Continuing with the Immich update anyway.'
 }
-Start-Process -FilePath "$AppDir\PhotoSorter.bat" -ArgumentList 'update-immich' -WorkingDirectory $AppDir
+# Reopen Photo Sorter; it finishes the update (newest photo library) by itself
+if (Test-Path "$AppDir\PhotoSorter.ps1") {
+    Start-Process powershell -WorkingDirectory $AppDir -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$AppDir\PhotoSorter.ps1", '-Action', 'update-immich'
+} else {
+    Start-Process -FilePath "$AppDir\PhotoSorter.bat" -ArgumentList 'update-immich' -WorkingDirectory $AppDir
+}

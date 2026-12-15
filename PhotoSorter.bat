@@ -1,10 +1,26 @@
 @echo off
 title Photo Sorter
 cd /d "%~dp0"
-call "%~dp0_paths.bat" || (pause & exit /b 1)
+rem No arguments: open the Photo Sorter app window. "PhotoSorter.bat menu" gives the old text menu.
+rem With an action (start, stop, batch, ...): run it without any questions; used by the app window.
+set "ACTION=%~1"
+if "%ACTION%"=="" (
+  start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0PhotoSorter.ps1"
+  exit /b 0
+)
+set "NOPAUSE="
+if /i not "%ACTION%"=="menu" set "NOPAUSE=1"
+call "%~dp0_paths.bat" || goto fail
 set /p APPVER=<"%~dp0VERSION"
-if /i "%~1"=="update-immich" goto updateimmich
-if /i "%~1"=="start" goto start
+if /i "%ACTION%"=="menu" goto menu
+for %%A in (start stop update updateimmich update-immich batch apply undo rejects change restart find logs lowmem) do if /i "%ACTION%"=="%%A" goto %%A
+echo Unknown action: %ACTION%
+exit /b 1
+
+:fail
+if not defined NOPAUSE pause
+exit /b 1
+
 :menu
 cls
 echo ==========================================
@@ -48,7 +64,7 @@ call :ensuredb || goto done
 docker compose up -d immich-server immich-machine-learning redis database || goto done
 > "%~dp0last-pc.txt" echo %COMPUTERNAME%
 echo Waiting for Immich to come up...
-timeout /t 20 >nul
+ping -n 21 127.0.0.1 >nul
 start "" http://localhost:2283
 echo Running at http://localhost:2283 . First time: create your account, then
 echo Administration ^> External Libraries ^> Create ^> Import path: type exactly  /external/photos  ^> Scan.
@@ -66,11 +82,12 @@ echo Stopped. Safe to unplug the HDD.
 goto done
 
 :update
-echo Updating. This window closes and a new one opens when done...
+echo Updating. Photo Sorter closes now and opens again by itself when the update is done...
 copy /y "%~dp0_selfupdate.ps1" "%TEMP%\photosorter-selfupdate.ps1" >nul
 start "Photo Sorter update" powershell -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\photosorter-selfupdate.ps1" -AppDir "%~dp0."
 exit
 
+:update-immich
 :updateimmich
 echo Downloading the newest Immich v3 and rebuilding the best-shot tool...
 docker compose pull immich-server immich-machine-learning redis database || goto done
@@ -78,10 +95,12 @@ docker compose --profile tools build --pull bestshot
 docker compose up -d immich-server immich-machine-learning redis database
 docker image prune -f >nul
 echo Update done. Photo Sorter version: %APPVER%
+rem Started by an older updater: open the new app window
+if /i "%~2"=="" if /i "%ACTION%"=="update-immich" start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0PhotoSorter.ps1"
 goto done
 :batch
 if not defined KEEP set "KEEP=1"
-set /p KEEP=Keep how many best shots per group? (1 or 2, Enter = %KEEP%): 
+if not defined NOPAUSE set /p KEEP=Keep how many best shots per group? (1 or 2, Enter = %KEEP%): 
 set "BATCH=100"
 docker compose --profile tools run --rm -e BATCH=%BATCH% bestshot batch
 if exist "%~dp0bestshot-data\report.html" start "" "%~dp0bestshot-data\report.html"
@@ -94,7 +113,7 @@ goto done
 
 :find
 if not defined KEEP set "KEEP=1"
-set /p KEEP=Keep how many best shots per group? (1 or 2, Enter = %KEEP%): 
+if not defined NOPAUSE set /p KEEP=Keep how many best shots per group? (1 or 2, Enter = %KEEP%): 
 echo Scanning. The first run on lakhs of photos takes hours; you can close this window
 echo and run it again later, it continues where it stopped.
 docker compose --profile tools run --rm bestshot scan
@@ -104,9 +123,11 @@ goto done
 :apply
 echo This MOVES the red-marked shots from the last report into bestshot-data\_similar_rejects.
 echo Nothing is deleted. You can Undo.
+if defined NOPAUSE goto applygo
 set "ok="
 set /p ok=Type YES to continue: 
 if /i not "%ok%"=="YES" goto menu
+:applygo
 docker compose --profile tools run --rm bestshot apply
 echo If Immich is running, open its External Library and click Scan so it notices.
 goto done
@@ -134,7 +155,7 @@ for %%S in (immich-server immich-machine-learning database redis) do (
   >> "%~dp0logs.txt" echo ===== %%S =====
   docker compose logs --no-color --tail 300 %%S >> "%~dp0logs.txt" 2>&1
 )
-start "" notepad "%~dp0logs.txt"
+if not defined NOPAUSE start "" notepad "%~dp0logs.txt"
 echo Saved to logs.txt in the PhotoSorter folder. Send a screenshot of the STATUS part and any red ERROR lines.
 goto done
 
@@ -193,12 +214,13 @@ exit /b 0
 :waitdb
 for /l %%i in (1,1,60) do (
   docker exec immich_postgres pg_isready -U postgres >nul 2>&1 && exit /b 0
-  timeout /t 2 >nul
+  ping -n 3 127.0.0.1 >nul
 )
 echo The database did not start in time.
 exit /b 1
 
 :done
+if defined NOPAUSE exit /b 0
 echo.
 pause
 goto menu
