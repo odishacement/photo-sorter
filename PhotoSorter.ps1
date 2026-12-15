@@ -12,6 +12,9 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Don't keep the HDD open as this program's working folder (it would block ejecting)
+[Environment]::CurrentDirectory = $env:TEMP
+Set-Location $env:TEMP
 $Bat = Join-Path $AppDir 'PhotoSorter.bat'
 $LogFile = Join-Path $env:TEMP 'photosorter-task.log'   # a new file per task, see Start-Task
 $Version = if (Test-Path "$AppDir\VERSION") { (Get-Content "$AppDir\VERSION" -Raw).Trim() } else { '' }
@@ -342,14 +345,15 @@ $btnStop.Add_Click({
         if (-not $ok) { return }
         $lblTask.Text = 'Stopped. Safe to unplug the HDD.'; $lblTask.ForeColor = $cGreen
         $drive = Split-Path -Qualifier $AppDir
-        $ans = [System.Windows.Forms.MessageBox]::Show("Photo Sorter is stopped and your library is backed up.`r`n`r`nEject the HDD ($drive) now so you can unplug it safely?`r`n(Photo Sorter will close.)", 'Safe to unplug', 'YesNo', 'Information')
+        $ans = [System.Windows.Forms.MessageBox]::Show("Photo Sorter is stopped and your library is backed up.`r`n`r`nEject the HDD ($drive) now?`r`nPhoto Sorter and Docker Desktop will close so Windows can release the HDD. Wait for the 'You can unplug' message.", 'Safe to unplug', 'YesNo', 'Information')
         if ($ans -eq 'Yes') {
+            # Run the eject helper from TEMP, not from the HDD, after this window has closed
+            $helper = Join-Path $env:TEMP 'photosorter-eject.ps1'
+            Copy-Item "$AppDir\_eject.ps1" $helper -Force
+            Start-Process powershell -WorkingDirectory $env:TEMP -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $helper, '-Drive', $drive, '-WaitPid', $PID
+            Set-Location $env:TEMP
+            $statusTimer.Stop()
             $form.Close()
-            # Eject from outside the HDD, after this window has closed
-            $cmd = "Set-Location `$env:TEMP; Start-Sleep 2; (New-Object -ComObject Shell.Application).Namespace(17).ParseName('$drive').InvokeVerb('Eject'); Start-Sleep 3; " +
-                   "if (Test-Path '$drive\') { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Windows says the HDD is still in use. Quit Docker Desktop from its tray icon (right-click > Quit), then use Safely Remove Hardware in the taskbar.', 'Photo Sorter') } " +
-                   "else { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('You can unplug the HDD now.', 'Photo Sorter') }"
-            Start-Process powershell -WorkingDirectory $env:TEMP -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd
         }
     }
 })
