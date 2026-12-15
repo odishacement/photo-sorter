@@ -85,9 +85,43 @@ def list_photos():
         dirs[:] = sorted(d for d in dirs if not d.startswith((".", "_similar_rejects", "@eaDir", "$RECYCLE", "System Volume"))
                          and os.path.join(root, d) != APP_DIR)
         for n in sorted(files):
-            if os.path.splitext(n)[1].lower() in EXTS:
+            if os.path.splitext(n)[1].lower() in EXTS and not n.startswith("."):
                 found.append(os.path.join(root, n))
+                if len(found) % 5000 == 0:
+                    print(f"  {len(found)} photos listed so far...", flush=True)
     return found
+
+
+def photos_from_windows_list():
+    """Photo Sorter makes photo-list-win.txt on the Windows side (much faster than listing through Docker).
+    Turn its Windows paths (E:\\Photos\\a.jpg) into paths inside this container (/hdd/Photos/a.jpg)."""
+    win = os.path.join(WORK, "photo-list-win.txt")
+    if not os.path.exists(win):
+        return None
+    out = []
+    with open(win, encoding="utf-8-sig", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if len(line) < 3 or line[1] != ":":
+                continue
+            p = HDD + line[2:].replace("\\", "/")
+            name = os.path.basename(p)
+            if os.path.splitext(name)[1].lower() not in EXTS or name.startswith("."):
+                continue
+            if p.startswith(APP_DIR + "/") or "/_similar_rejects/" in p or "/$RECYCLE" in p:
+                continue
+            out.append(p)
+    out.sort(key=lambda p: (os.path.dirname(p), os.path.basename(p)))
+    os.remove(win)
+    return out
+
+
+def all_photos():
+    lst = photos_from_windows_list()
+    if lst is None:
+        print("Listing photos through Docker (slow for big folders)...", flush=True)
+        lst = list_photos()
+    return lst
 
 
 def batch():
@@ -98,9 +132,9 @@ def batch():
     c = db()
     lst_file, pos_file = os.path.join(WORK, "photo-list.txt"), os.path.join(WORK, "batch-position.txt")
     if not os.path.exists(lst_file):
-        print("Making the list of photos (only the first time, a few minutes)...", flush=True)
-        with open(lst_file, "w", encoding="utf-8") as f:
-            f.write("\n".join(list_photos()))
+        with open(lst_file + ".tmp", "w", encoding="utf-8") as f:
+            f.write("\n".join(all_photos()))
+        os.replace(lst_file + ".tmp", lst_file)
         with open(pos_file, "w") as f:
             f.write("0")
     allp = [l for l in open(lst_file, encoding="utf-8").read().split("\n") if l]
@@ -120,7 +154,12 @@ def batch():
             return r[:5] + (int(r[5], 16),) + r[6:]
         return analyse((p, st.st_mtime, st.st_size))
     analyse_path = cached_or_new
-    rows = [analyse_path(p) for p in allp[start:end]]
+    print(f"Checking photos {start + 1}-{end} of {len(allp)}...", flush=True)
+    rows = []
+    for i, p in enumerate(allp[start:end], 1):
+        rows.append(analyse_path(p))
+        if i % 5 == 0 or i == end - start:
+            print(f"PROGRESS {i}/{end - start}", flush=True)
     # don't cut a burst in half: keep taking photos while they belong to the last one's group
     while end < len(allp) and os.path.dirname(allp[end]) == os.path.dirname(allp[end - 1]):
         r = analyse_path(allp[end])
@@ -164,19 +203,14 @@ def scan():
     known = {p: (m, s) for p, m, s in c.execute("select path, mtime, size from f")}
     todo, seen = [], set()
     print(f"Looking through {PHOTOS} ...", flush=True)
-    for root, dirs, files in os.walk(PHOTOS):
-        dirs[:] = [d for d in dirs if not d.startswith((".", "_similar_rejects", "@eaDir", "$RECYCLE", "System Volume"))
-                   and os.path.join(root, d) != APP_DIR]  # never look inside the app's own folder
-        for n in files:
-            if os.path.splitext(n)[1].lower() in EXTS:
-                p = os.path.join(root, n)
-                try:
-                    st = os.stat(p)
-                except OSError:
-                    continue
-                seen.add(p)
-                if known.get(p) != (st.st_mtime, st.st_size):
-                    todo.append((p, st.st_mtime, st.st_size))
+    for p in all_photos():
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        seen.add(p)
+        if known.get(p) != (st.st_mtime, st.st_size):
+            todo.append((p, st.st_mtime, st.st_size))
     gone = [p for p in known if p not in seen]
     c.executemany("delete from f where path=?", [(p,) for p in gone])
     c.commit()
@@ -192,6 +226,8 @@ def scan():
                 c.commit()
                 rate = done / max(time.time() - t0, 1)
                 print(f"  {done}/{len(todo)} analysed, about {int((len(todo) - done) / rate / 60)} min left", flush=True)
+            if done % 20 == 0:
+                print(f"PROGRESS {done}/{len(todo)}", flush=True)
     c.commit()
     plan = group(c)
     write_outputs(plan)

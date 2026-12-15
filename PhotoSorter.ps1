@@ -140,12 +140,15 @@ $btnDocker = New-Button 'Open Docker Desktop' 216 136 190 36 $cCard $fS
 $cardMaint.Controls.AddRange(@($btnUpdate, $btnLowmem, $btnFolder, $btnLogs, $btnHelp, $btnDocker))
 
 # --- activity area ---
-$lblTask = New-Label 'Ready.' 20 538 700 24 $fH
+$lblTask = New-Label 'Ready.' 20 538 610 24 $fH
 $form.Controls.Add($lblTask)
 $progress = New-Object System.Windows.Forms.ProgressBar
 $progress.Location = New-Object System.Drawing.Point(730, 542); $progress.Size = New-Object System.Drawing.Size(150, 16)
 $progress.Style = 'Marquee'; $progress.MarqueeAnimationSpeed = 30; $progress.Visible = $false
 $form.Controls.Add($progress)
+$btnCancel = New-Button 'Cancel' 640 536 80 26 $cCard $fS
+$btnCancel.Visible = $false
+$form.Controls.Add($btnCancel)
 $txtLog = New-Object System.Windows.Forms.TextBox
 $txtLog.Multiline = $true; $txtLog.ReadOnly = $true; $txtLog.ScrollBars = 'Vertical'; $txtLog.Font = $fMono
 $txtLog.BackColor = [System.Drawing.Color]::FromArgb(17, 24, 39); $txtLog.ForeColor = [System.Drawing.Color]::FromArgb(209, 213, 219)
@@ -208,6 +211,8 @@ function Refresh-Status {
 
 # ---------- running actions ----------
 $script:proc = $null
+$script:cancelled = $false
+$script:taskTitle = ''
 $script:logPos = 0
 $script:onDone = $null
 
@@ -234,6 +239,8 @@ function Start-Task([string]$batAction, [string]$title, $onDone = $null, [string
     if (-not (Ensure-Docker)) { $lblTask.Text = 'Ready.'; return }
     foreach ($b in $actionButtons) { $b.Enabled = $false }
     $lblTask.Text = $title; $lblTask.ForeColor = $cText; $progress.Visible = $true
+    $progress.Style = 'Marquee'; $script:taskTitle = $title
+    $btnCancel.Visible = $true; $btnCancel.Enabled = $true
     $txtLog.AppendText("`r`n===== $title =====`r`n")
     Set-Content -Path $LogFile -Value '' -Encoding ascii
     $script:logPos = 0
@@ -257,6 +264,15 @@ function Read-NewLog {
             [void]$fs.Read($buf, 0, $buf.Length)
             $script:logPos = $fs.Length
             $text = [System.Text.Encoding]::Default.GetString($buf) -replace "$([char]27)\[[0-9;]*[A-Za-z]", '' -replace "(?<!`r)`n", "`r`n"
+            $m = [regex]::Matches($text, 'PROGRESS (\d+)/(\d+)')
+            if ($m.Count -gt 0) {
+                $last = $m[$m.Count - 1]; $n = [int]$last.Groups[1].Value; $t = [int]$last.Groups[2].Value
+                if ($t -gt 0) {
+                    $progress.Style = 'Continuous'; $progress.Maximum = $t; $progress.Value = [math]::Min($n, $t)
+                    $lblTask.Text = "$($script:taskTitle)  $n of $t"
+                }
+            }
+            $text = $text -replace '(?m)^PROGRESS \d+/\d+\r?\n', ''
             $txtLog.AppendText($text)
         }
         $fs.Close()
@@ -271,8 +287,9 @@ $taskTimer.Add_Tick({
         $taskTimer.Stop()
         Read-NewLog
         $ok = $script:proc.ExitCode -eq 0
-        $progress.Visible = $false
+        $progress.Visible = $false; $btnCancel.Visible = $false
         foreach ($b in $actionButtons) { $b.Enabled = $true }
+        if ($script:cancelled) { $script:cancelled = $false; $lblTask.Text = 'Cancelled.'; $lblTask.ForeColor = $cAmber; Refresh-Status; return }
         if ($ok) { $lblTask.Text = 'Done.'; $lblTask.ForeColor = $cGreen } else { $lblTask.Text = 'Something went wrong - see the messages below.'; $lblTask.ForeColor = $cRed }
         Refresh-Status
         if ($script:onDone) { & $script:onDone $ok }
@@ -287,6 +304,16 @@ function Keep-Count { if ($cmbKeep.SelectedIndex -eq 1) { '2' } else { '1' } }
 
 # ---------- buttons ----------
 $btnOpen.Add_Click({ Start-Process $ImmichUrl })
+
+$btnCancel.Add_Click({
+    if (-not ($script:proc -and -not $script:proc.HasExited)) { return }
+    $btnCancel.Enabled = $false; $lblTask.Text = 'Cancelling...'
+    $script:cancelled = $true
+    Run-Quick 'taskkill.exe' "/PID $($script:proc.Id) /T /F" 10000 | Out-Null
+    # the best-shot tool runs inside Docker, so stop it there too (it saves its work as it goes)
+    Run-Quick 'cmd.exe' "/c `"`"$Bat`" stopbestshot`"" 20000 | Out-Null
+    $txtLog.AppendText("`r`n(Cancelled. Photos already checked are remembered; the batch starts again next time.)`r`n")
+})
 
 $btnStart.Add_Click({
     Start-Task 'start' 'Starting your photo library...' {

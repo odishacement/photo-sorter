@@ -13,7 +13,7 @@ if /i not "%ACTION%"=="menu" set "NOPAUSE=1"
 call "%~dp0_paths.bat" || goto fail
 set /p APPVER=<"%~dp0VERSION"
 if /i "%ACTION%"=="menu" goto menu
-for %%A in (start stop update updateimmich update-immich batch apply undo rejects change restart find logs lowmem) do if /i "%ACTION%"=="%%A" goto %%A
+for %%A in (stopbestshot start stop update updateimmich update-immich batch apply undo rejects change restart find logs lowmem) do if /i "%ACTION%"=="%%A" goto %%A
 echo Unknown action: %ACTION%
 exit /b 1
 
@@ -102,10 +102,31 @@ goto done
 if not defined KEEP set "KEEP=1"
 if not defined NOPAUSE set /p KEEP=Keep how many best shots per group? (1 or 2, Enter = %KEEP%): 
 set "BATCH=100"
-docker compose --profile tools run --rm -e BATCH=%BATCH% bestshot batch
+call :bestshotready || goto done
+if not exist "%~dp0bestshot-data\photo-list.txt" call :listphotos || goto done
+call :stopbestshot
+docker compose --profile tools run --rm --name photosorter-bestshot -e BATCH=%BATCH% bestshot batch || goto done
 if exist "%~dp0bestshot-data\report.html" start "" "%~dp0bestshot-data\report.html"
-echo Check the report. Then choose 5 to apply, or 4 again to skip to the next batch.
+echo Check the report. Then press Apply, or Check next 100 again to skip this batch.
 goto done
+
+:stopbestshot
+rem Stop any best-shot run that is still going (for example one that was cancelled)
+for /f %%i in ('docker ps -aq --filter "ancestor=photosorter-bestshot" 2^>nul') do docker rm -f %%i >nul 2>&1
+exit /b 0
+
+:bestshotready
+docker image inspect photosorter-bestshot >nul 2>&1 && exit /b 0
+echo Setting up the best-shot tool (first time only, a few minutes)...
+docker compose --profile tools build bestshot
+exit /b %errorlevel%
+
+:listphotos
+rem Listing lakhs of files is much faster on Windows than through Docker, so do it here.
+echo Making the list of all your photos (only after a fresh start, a few minutes for lakhs of files)...
+if not exist "%~dp0bestshot-data" mkdir "%~dp0bestshot-data"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $out='%~dp0bestshot-data\photo-list-win.tmp'; $w=New-Object IO.StreamWriter($out,$false,(New-Object Text.UTF8Encoding $false)); $n=0; foreach($f in [IO.Directory]::EnumerateFiles('%PHOTOS_PATH%','*',[IO.SearchOption]::AllDirectories)){ $w.WriteLine($f); $n++; if($n %% 20000 -eq 0){ Write-Host ('  {0:N0} files listed...' -f $n) } }; $w.Close(); Move-Item -Force $out ($out -replace 'tmp$','txt'); Write-Host ('  {0:N0} files listed.' -f $n)"
+exit /b %errorlevel%
 
 :restart
 docker compose --profile tools run --rm bestshot restart
@@ -116,7 +137,10 @@ if not defined KEEP set "KEEP=1"
 if not defined NOPAUSE set /p KEEP=Keep how many best shots per group? (1 or 2, Enter = %KEEP%): 
 echo Scanning. The first run on lakhs of photos takes hours; you can close this window
 echo and run it again later, it continues where it stopped.
-docker compose --profile tools run --rm bestshot scan
+call :bestshotready || goto done
+call :listphotos || goto done
+call :stopbestshot
+docker compose --profile tools run --rm --name photosorter-bestshot bestshot scan || goto done
 if exist "%~dp0bestshot-data\report.html" start "" "%~dp0bestshot-data\report.html"
 goto done
 
@@ -128,7 +152,7 @@ set "ok="
 set /p ok=Type YES to continue: 
 if /i not "%ok%"=="YES" goto menu
 :applygo
-docker compose --profile tools run --rm bestshot apply
+docker compose --profile tools run --rm --name photosorter-bestshot bestshot apply
 echo If Immich is running, open its External Library and click Scan so it notices.
 goto done
 
