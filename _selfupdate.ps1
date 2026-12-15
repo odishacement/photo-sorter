@@ -30,9 +30,19 @@ try {
     Write-Host "Could not update the Photo Sorter scripts: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host 'Continuing with the Immich update anyway.'
 }
+# Point the desktop shortcut at the window launcher (no black console window)
+try {
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Photo Sorter.lnk'
+    if ((Test-Path $lnk) -and (Test-Path "$AppDir\PhotoSorter.vbs")) {
+        $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        $sc.TargetPath = 'wscript.exe'; $sc.Arguments = '"' + (Join-Path $AppDir 'PhotoSorter.vbs') + '"'
+        $sc.WorkingDirectory = $AppDir; $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,108"; $sc.WindowStyle = 1
+        $sc.Save()
+    }
+} catch {}
 # Reopen Photo Sorter; it finishes the update (newest photo library) by itself
-if (Test-Path "$AppDir\PhotoSorter.ps1") {
-    Start-Process powershell -WorkingDirectory $AppDir -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$AppDir\PhotoSorter.ps1", '-Action', 'update-immich'
+if (Test-Path "$AppDir\PhotoSorter.vbs") {
+    Start-Process wscript.exe -WorkingDirectory $AppDir -ArgumentList ('"' + (Join-Path $AppDir 'PhotoSorter.vbs') + '"'), 'update-immich'
 } else {
     Start-Process -FilePath "$AppDir\PhotoSorter.bat" -ArgumentList 'update-immich' -WorkingDirectory $AppDir
 }

@@ -33,8 +33,8 @@ echo Downloading Immich and building the best-shot tool (first time only, about 
 docker compose pull immich-server immich-machine-learning redis database || (pause & exit /b 1)
 docker compose --profile tools build bestshot || (pause & exit /b 1)
 echo Creating a "Photo Sorter" shortcut on your desktop...
-powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Photo Sorter.lnk'); $s.TargetPath='powershell.exe'; $s.Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%~dp0PhotoSorter.ps1\"'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%SystemRoot%\System32\imageres.dll,108'; $s.WindowStyle=7; $s.Save()"
+powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Photo Sorter.lnk'); $s.TargetPath='wscript.exe'; $s.Arguments='\"%~dp0PhotoSorter.vbs\"'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%SystemRoot%\System32\imageres.dll,108'; $s.Save()"
 echo.
 echo Install finished. Starting Photo Sorter...
 echo Opening the Photo Sorter app...
-start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0PhotoSorter.ps1" -Action start
+start "" wscript.exe "%~dp0PhotoSorter.vbs" start

@@ -16,7 +16,7 @@ INSTALL (once)
      without the drive letter, so a changing letter is fine.
    - It downloads everything and puts a "Photo Sorter" shortcut on the desktop.
 
-EVERY DAY: double-click the "Photo Sorter" shortcut on the desktop (or PhotoSorter.bat on the HDD).
+EVERY DAY: double-click the "Photo Sorter" shortcut on the desktop (or PhotoSorter.vbs on the HDD).
 The Photo Sorter window opens. It shows a live status panel (Docker, photo library, low-memory mode,
 photos folder, best-shot progress, last backup) and big buttons:
 

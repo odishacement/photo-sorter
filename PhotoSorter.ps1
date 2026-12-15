@@ -3,6 +3,11 @@
 param([string]$Action = '')
 
 $ErrorActionPreference = 'Continue'
+# If a console window was opened for us anyway, hide it (closing it would close Photo Sorter)
+try {
+    Add-Type -Name Win -Namespace PS -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);'
+    $cw = [PS.Win]::GetConsoleWindow(); if ($cw -ne [System.IntPtr]::Zero) { [void][PS.Win]::ShowWindow($cw, 0) }
+} catch {}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 

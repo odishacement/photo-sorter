@@ -5,7 +5,7 @@ rem No arguments: open the Photo Sorter app window. "PhotoSorter.bat menu" gives
 rem With an action (start, stop, batch, ...): run it without any questions; used by the app window.
 set "ACTION=%~1"
 if "%ACTION%"=="" (
-  start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0PhotoSorter.ps1"
+  start "" wscript.exe "%~dp0PhotoSorter.vbs"
   exit /b 0
 )
 set "NOPAUSE="
@@ -96,7 +96,7 @@ docker compose up -d immich-server immich-machine-learning redis database
 docker image prune -f >nul
 echo Update done. Photo Sorter version: %APPVER%
 rem Started by an older updater: open the new app window
-if /i "%~2"=="" if /i "%ACTION%"=="update-immich" start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0PhotoSorter.ps1"
+if /i "%~2"=="" if /i "%ACTION%"=="update-immich" start "" wscript.exe "%~dp0PhotoSorter.vbs"
 goto done
 :batch
 if not defined KEEP set "KEEP=1"
