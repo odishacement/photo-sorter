@@ -72,6 +72,7 @@ echo Do not type E:\ or any drive letter there.
 goto done
 
 :stop
+call :stopbestshot
 docker exec immich_postgres pg_isready -U postgres >nul 2>&1
 if not errorlevel 1 (
   echo Saving a backup of your library to the HDD so any PC can pick it up...

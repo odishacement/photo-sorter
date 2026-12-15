@@ -155,7 +155,7 @@ $txtLog.BackColor = [System.Drawing.Color]::FromArgb(17, 24, 39); $txtLog.ForeCo
 $txtLog.Location = New-Object System.Drawing.Point(20, 566); $txtLog.Size = New-Object System.Drawing.Size(860, 140)
 $form.Controls.Add($txtLog)
 
-$actionButtons = @($btnStart, $btnStop, $btnBatch, $btnApply, $btnUndo, $btnAll, $btnRestart, $btnUpdate, $btnLowmem, $btnFolder, $btnLogs)
+$actionButtons = @($btnStart, $btnBatch, $btnApply, $btnUndo, $btnAll, $btnRestart, $btnUpdate, $btnLowmem, $btnFolder, $btnLogs)
 
 # ---------- status ----------
 $script:dockerUp = $false
@@ -238,6 +238,7 @@ function Start-Task([string]$batAction, [string]$title, $onDone = $null, [string
     if ($script:proc -and -not $script:proc.HasExited) { return }
     if (-not (Ensure-Docker)) { $lblTask.Text = 'Ready.'; return }
     foreach ($b in $actionButtons) { $b.Enabled = $false }
+    $btnStop.Enabled = ($batAction -ne 'stop')
     $lblTask.Text = $title; $lblTask.ForeColor = $cText; $progress.Visible = $true
     $progress.Style = 'Marquee'; $script:taskTitle = $title
     $btnCancel.Visible = $true; $btnCancel.Enabled = $true
@@ -289,6 +290,7 @@ $taskTimer.Add_Tick({
         $ok = $script:proc.ExitCode -eq 0
         $progress.Visible = $false; $btnCancel.Visible = $false
         foreach ($b in $actionButtons) { $b.Enabled = $true }
+        $btnStop.Enabled = $true
         if ($script:cancelled) { $script:cancelled = $false; $lblTask.Text = 'Cancelled.'; $lblTask.ForeColor = $cAmber; Refresh-Status; return }
         if ($ok) { $lblTask.Text = 'Done.'; $lblTask.ForeColor = $cGreen } else { $lblTask.Text = 'Something went wrong - see the messages below.'; $lblTask.ForeColor = $cRed }
         Refresh-Status
@@ -305,7 +307,7 @@ function Keep-Count { if ($cmbKeep.SelectedIndex -eq 1) { '2' } else { '1' } }
 # ---------- buttons ----------
 $btnOpen.Add_Click({ Start-Process $ImmichUrl })
 
-$btnCancel.Add_Click({
+function Cancel-Task {
     if (-not ($script:proc -and -not $script:proc.HasExited)) { return }
     $btnCancel.Enabled = $false; $lblTask.Text = 'Cancelling...'
     $script:cancelled = $true
@@ -313,7 +315,9 @@ $btnCancel.Add_Click({
     # the best-shot tool runs inside Docker, so stop it there too (it saves its work as it goes)
     Run-Quick 'cmd.exe' "/c `"`"$Bat`" stopbestshot`"" 20000 | Out-Null
     $txtLog.AppendText("`r`n(Cancelled. Photos already checked are remembered; the batch starts again next time.)`r`n")
-})
+    for ($i = 0; $i -lt 50 -and -not $script:proc.HasExited; $i++) { Start-Sleep -Milliseconds 100 }
+}
+$btnCancel.Add_Click({ Cancel-Task })
 
 $btnStart.Add_Click({
     Start-Task 'start' 'Starting your photo library...' {
@@ -323,6 +327,12 @@ $btnStart.Add_Click({
 })
 
 $btnStop.Add_Click({
+    # Stop always works: if something else is running, cancel it first
+    if ($script:proc -and -not $script:proc.HasExited) {
+        Cancel-Task
+        $taskTimer.Stop(); $script:cancelled = $false; $progress.Visible = $false; $btnCancel.Visible = $false
+        foreach ($b in $actionButtons) { $b.Enabled = $true }
+    }
     Start-Task 'stop' 'Saving a backup to the HDD and stopping...' {
         param($ok)
         if (-not $ok) { return }
