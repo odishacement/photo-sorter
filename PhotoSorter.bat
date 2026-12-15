@@ -69,6 +69,7 @@ start "" http://localhost:2283
 echo Running at http://localhost:2283 . First time: create your account, then
 echo Administration ^> External Libraries ^> Create ^> Import path: type exactly  /external/photos  ^> Scan.
 echo Do not type E:\ or any drive letter there.
+if defined WHOLE_DRIVE echo Your photos folder is the WHOLE HDD. In that External Library, open Exclusion patterns and add:  **/%APP_REL%/**
 goto done
 
 :stop
@@ -126,7 +127,7 @@ exit /b %errorlevel%
 rem Listing lakhs of files is much faster on Windows than through Docker, so do it here.
 echo Making the list of all your photos (only after a fresh start, a few minutes for lakhs of files)...
 if not exist "%~dp0bestshot-data" mkdir "%~dp0bestshot-data"
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $out='%~dp0bestshot-data\photo-list-win.tmp'; $w=New-Object IO.StreamWriter($out,$false,(New-Object Text.UTF8Encoding $false)); $n=0; foreach($f in [IO.Directory]::EnumerateFiles('%PHOTOS_PATH%','*',[IO.SearchOption]::AllDirectories)){ $w.WriteLine($f); $n++; if($n %% 20000 -eq 0){ Write-Host ('  {0:N0} files listed...' -f $n) } }; $w.Close(); Move-Item -Force $out ($out -replace 'tmp$','txt'); Write-Host ('  {0:N0} files listed.' -f $n)"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0_listphotos.ps1" -Root "%PHOTOS_PATH%" -AppDir "%~dp0." -Out "%~dp0bestshot-data\photo-list-win.txt"
 exit /b %errorlevel%
 
 :restart

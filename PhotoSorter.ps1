@@ -13,7 +13,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Bat = Join-Path $AppDir 'PhotoSorter.bat'
-$LogFile = Join-Path $env:TEMP 'photosorter-task.log'
+$LogFile = Join-Path $env:TEMP 'photosorter-task.log'   # a new file per task, see Start-Task
 $Version = if (Test-Path "$AppDir\VERSION") { (Get-Content "$AppDir\VERSION" -Raw).Trim() } else { '' }
 $ImmichUrl = 'http://localhost:2283'
 
@@ -182,8 +182,10 @@ function Refresh-Status {
     $drive = Split-Path -Qualifier $AppDir
     if (Test-Path "$AppDir\photos-folder.txt") {
         $rel = (Get-Content "$AppDir\photos-folder.txt" -TotalCount 1).Trim()
+        if ($rel -eq '' -or $rel -eq '\') { $rel = '\' }
         $full = $drive + $rel
-        if (Test-Path -LiteralPath $full) { Set-Row 'Photos folder' $full $cGreen } else { Set-Row 'Photos folder' "$full (not found)" $cRed }
+        if ($rel -eq '\') { Set-Row 'Photos folder' "$full (whole HDD)" $cAmber }
+        elseif (Test-Path -LiteralPath $full) { Set-Row 'Photos folder' $full $cGreen } else { Set-Row 'Photos folder' "$full (not found)" $cRed }
     } else { Set-Row 'Photos folder' 'Not chosen yet (asked on first Start)' $cAmber }
 
     $list = "$AppDir\bestshot-data\photo-list.txt"; $pos = "$AppDir\bestshot-data\batch-position.txt"
@@ -243,10 +245,12 @@ function Start-Task([string]$batAction, [string]$title, $onDone = $null, [string
     $progress.Style = 'Marquee'; $script:taskTitle = $title
     $btnCancel.Visible = $true; $btnCancel.Enabled = $true
     $txtLog.AppendText("`r`n===== $title =====`r`n")
-    Set-Content -Path $LogFile -Value '' -Encoding ascii
+    # every task gets its own log file, so an older task that is still running can't mix into it
+    $script:LogFile = Join-Path $env:TEMP ('photosorter-task-' + [guid]::NewGuid().ToString('N') + '.log')
+    Set-Content -Path $script:LogFile -Value '' -Encoding ascii
     $script:logPos = 0
     $script:onDone = $onDone
-    $psi = New-Object System.Diagnostics.ProcessStartInfo('cmd.exe', "/c `"`"$Bat`" $batAction > `"$LogFile`" 2>&1`"")
+    $psi = New-Object System.Diagnostics.ProcessStartInfo('cmd.exe', "/c `"`"$Bat`" $batAction > `"$($script:LogFile)`" 2>&1`"")
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $AppDir
     $psi.EnvironmentVariables['KEEP'] = $keep
     $psi.EnvironmentVariables['NO_COLOR'] = '1'
@@ -258,7 +262,7 @@ function Start-Task([string]$batAction, [string]$title, $onDone = $null, [string
 
 function Read-NewLog {
     try {
-        $fs = [System.IO.File]::Open($LogFile, 'Open', 'Read', 'ReadWrite')
+        $fs = [System.IO.File]::Open($script:LogFile, 'Open', 'Read', 'ReadWrite')
         if ($fs.Length -gt $script:logPos) {
             $fs.Position = $script:logPos
             $buf = New-Object byte[] ($fs.Length - $script:logPos)

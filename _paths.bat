@@ -18,10 +18,17 @@ if not exist "photos-folder.txt" (
   echo No folder selected. Run again and pick your photos folder.
   exit /b 1
 )
+set "PHOTOS_REL="
 set /p PHOTOS_REL=<"photos-folder.txt"
+if not defined PHOTOS_REL set "PHOTOS_REL=\"
 set "PHOTOS_REL=%PHOTOS_REL:\=/%"
 if "%PHOTOS_REL:~0,1%"=="/" set "PHOTOS_REL=%PHOTOS_REL:~1%"
+rem Whole drive chosen as the photos folder: that works too
+if not defined PHOTOS_REL set "PHOTOS_REL=."
+set "WHOLE_DRIVE="
+if "%PHOTOS_REL%"=="." set "WHOLE_DRIVE=1"
 set "PHOTOS_PATH=%HDD_ROOT%%PHOTOS_REL%"
+if defined WHOLE_DRIVE set "PHOTOS_PATH=%HDD_ROOT%"
 set "UPLOAD_LOCATION=%~dp0library"
 set "UPLOAD_LOCATION=%UPLOAD_LOCATION:\=/%"
 docker info >nul 2>&1
