@@ -31,6 +31,16 @@ try {
 # --- 1. release the usual holders ---
 Get-Process -Name 'Docker Desktop', 'com.docker.backend', 'com.docker.build', 'com.docker.proxy', 'com.docker.dev-envs' -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
+# Tally's Gateway Server keeps every drive in use; you asked for it to be closed automatically.
+# (Only the background gateway, not TallyPrime itself. Tally starts it again next time it opens.)
+$tg = Get-Process -Name 'tallygatewayserver' -ErrorAction SilentlyContinue
+if ($tg) {
+    $tg | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    if (Get-Process -Name 'tallygatewayserver' -ErrorAction SilentlyContinue) {
+        Start-Process taskkill.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/IM', 'tallygatewayserver.exe', '/F' -ErrorAction SilentlyContinue
+    }
+}
 Start-Sleep -Seconds 3
 & wsl.exe --shutdown 2>$null
 Start-Sleep -Seconds 3
