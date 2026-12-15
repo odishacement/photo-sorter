@@ -1,0 +1,9 @@
+.env
+photos-folder.txt
+lowmem.on
+lowmem.off
+github-token.txt
+logs.txt
+library/
+bestshot-data/
+__pycache__/
