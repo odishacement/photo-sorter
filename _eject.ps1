@@ -90,9 +90,18 @@ for ($round = 1; $round -le 4; $round++) {
             continue
         }
         $desc = if ($p.Description) { "$($p.Description) ($name)" } else { $name }
-        if (Ask "Windows says '$desc' is still using the HDD.`r`n`r`nClose it now so the HDD can be ejected?`r`n(Save any work in it first.)") {
+        if (Ask "Windows says '$desc' is still using the HDD.`r`n`r`nClose it now so the HDD can be ejected?`r`n(Save any work in it first. It will start again normally the next time you open it.)") {
             Stop-Process -Id $b.Id -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
+            if (Get-Process -Id $b.Id -ErrorAction SilentlyContinue) {
+                # probably a Windows service: closing it needs admin
+                Start-Process taskkill.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/PID', $b.Id, '/F' -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 2
+            }
+            if (Get-Process -Id $b.Id -ErrorAction SilentlyContinue) {
+                Say "Could not close '$desc'. Open Task Manager > Details, right-click $name.exe > End task, then use 'Safely Remove Hardware' near the clock."
+                exit 1
+            }
         } else {
             Say "OK. Close '$desc' yourself, then eject the HDD with 'Safely Remove Hardware' near the clock."
             exit 1
