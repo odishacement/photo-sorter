@@ -20,5 +20,21 @@ case "$1" in
       | psql --dbname="$D" --username="$U" --single-transaction --set ON_ERROR_STOP=on -q >/dev/null
     echo "Restored $2"
     ;;
-  *) echo "usage: db-tools.sh backup|restore FILE"; exit 1 ;;
+  apikey)
+    # Makes a fresh API key for the first admin account so Photo Sorter can start Immich's jobs by itself.
+    # Replaces the previous "Photo Sorter" key each time, and prints only the key (or NOADMIN before the first account exists).
+    q() { psql --username="$U" --dbname="$D" -tAq -v ON_ERROR_STOP=1 -c "$1"; }
+    uid=$(q "select id from \"user\" where \"isAdmin\" and \"deletedAt\" is null order by \"createdAt\" limit 1")
+    [ -n "$uid" ] || { echo NOADMIN; exit 0; }
+    k=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    # Newer Immich stores the key's SHA-256 as bytes, older versions as base64 text
+    if [ "$(q "select data_type from information_schema.columns where table_name='api_key' and column_name='key'")" = "bytea" ]; then
+      h="sha256(convert_to('$k','UTF8'))"
+    else
+      h="encode(sha256(convert_to('$k','UTF8')),'base64')"
+    fi
+    q "delete from api_key where name='Photo Sorter'; insert into api_key (name, key, \"userId\", permissions) values ('Photo Sorter', $h, '$uid', '{all}')" >/dev/null
+    echo "$k"
+    ;;
+  *) echo "usage: db-tools.sh backup|restore FILE|apikey"; exit 1 ;;
 esac

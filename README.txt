@@ -42,7 +42,17 @@ FIRST TIME IN IMMICH
   Do NOT type E:\ or any Windows path or drive letter. Immich runs inside Docker and sees
   your photos folder under the name /external/photos. Then click Scan.
 - Photos show up in batches while it keeps working. Faces, places and smart search fill in
-  over the next days. Progress: Administration > Jobs (lower concurrency if the PC is slow).
+  over the next days. Progress: Administration > Jobs.
+- You never need to press Start or Missing in Administration > Jobs. Every time you press Start,
+  Photo Sorter scans your External Library for new photos and starts the jobs itself: metadata and
+  thumbnails first (at full speed), then faces, smart search, text search and videos once the
+  thumbnails are done, then face grouping and duplicates. Anything already done is skipped, so after
+  Stop and Start it carries on where it left off. Its notes are in %TEMP%\photosorter-autojobs.log.
+  (It uses an Immich API key named "Photo Sorter" for this; leave it in Account Settings > API Keys.)
+- Speed: with low-memory mode OFF, Photo Sorter raises thumbnail and metadata jobs to about half your
+  processor threads (3 to 8 at a time). With it ON, thumbnails and metadata run 2 at a time and the
+  AI parts 1 at a time. The biggest limit is reading lakhs of photos off a USB hard disk through Docker;
+  a USB 3 port (blue) and plugging the HDD straight into the PC, not a hub, help the most.
 - Immich sees your folder read-only, so it never changes or deletes your files.
 
 HOW "FIND BEST SHOTS" DECIDES

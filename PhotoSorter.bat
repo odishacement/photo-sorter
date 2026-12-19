@@ -63,6 +63,7 @@ goto menu
 call :ensuredb || goto done
 docker compose up -d immich-server immich-machine-learning redis database || goto done
 > "%~dp0last-pc.txt" echo %COMPUTERNAME%
+call :autojobs
 echo Waiting for Immich to come up...
 ping -n 21 127.0.0.1 >nul
 start "" http://localhost:2283
@@ -95,6 +96,7 @@ echo Downloading the newest Immich v3 and rebuilding the best-shot tool...
 docker compose pull immich-server immich-machine-learning redis database || goto done
 docker compose --profile tools build --pull bestshot
 docker compose up -d immich-server immich-machine-learning redis database
+call :autojobs
 docker image prune -f >nul
 echo Update done. Photo Sorter version: %APPVER%
 rem Started by an older updater: open the new app window
@@ -192,7 +194,17 @@ call "%~dp0_paths.bat"
 echo Low-memory mode is now %LOWMEM%. Restarting Immich so it takes effect...
 docker compose -f docker-compose.yml -f docker-compose.lowmem.yml down
 docker compose up -d immich-server immich-machine-learning redis database
+call :autojobs
 goto done
+
+:autojobs
+rem Starts Immich's jobs by itself (library scan, thumbnails, metadata, then faces and search) so nothing
+rem has to be clicked in Administration > Jobs. Runs hidden from TEMP and quits by itself after Stop.
+if not exist "%~dp0_autojobs.ps1" exit /b 0
+copy /y "%~dp0_autojobs.ps1" "%TEMP%\photosorter-autojobs.ps1" >nul
+start "" /D "%TEMP%" /MIN powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%TEMP%\photosorter-autojobs.ps1" -AppDir "%~dp0."
+echo Immich's jobs (scan, thumbnails, metadata, faces, search) start by themselves in a minute.
+exit /b 0
 
 :ensuredb
 rem Moving between PCs: the database lives on each PC, its backups live on the HDD.
