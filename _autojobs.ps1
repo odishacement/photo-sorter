@@ -4,7 +4,7 @@
 #  - Scans each External Library once per Start (finds new photos), after thumbnails are done.
 #  - Queues "Missing" for metadata and thumbnails, then, once those are done, for faces, smart search,
 #    text search (OCR) and video conversion, then face grouping and duplicates. A queue that already has
-#    work waiting is left alone, so nothing is done twice.
+#    work waiting is left to finish first, then only what is still missing is added.
 #  - Un-pauses paused queues.
 #  - With low-memory mode OFF, raises thumbnail and metadata concurrency to suit this PC's processor.
 param([string]$AppDir, [int]$PollSeconds = 60)
@@ -129,6 +129,7 @@ $steps = @(
     @{ Queue = 'duplicateDetection'; After = @('smartSearch') }
 )
 $done = @{}
+$waiting = @{}
 $scanned = @{}
 $excluded = @{}
 $libs = @()
@@ -169,7 +170,8 @@ while ($true) {
             # the library scan runs after thumbnails (see below); wait for it before what depends on it
             if ($s.After -contains 'library' -and -not $scanQueuedBefore) { $blocked = $true }
             if ($blocked) { continue }
-            if ($q[$n].Busy -gt 0) { $done[$n] = 1; Note "$n already has work queued; leaving it running"; continue }
+            # leftover work from before: let it finish, then queue whatever is still missing
+            if ($q[$n].Busy -gt 0) { if (-not $waiting.ContainsKey($n)) { $waiting[$n] = 1; Note "$n already has work queued; will add any missing items once it is done" }; continue }
             if (Send-Command $n 'start') { $done[$n] = 1; $startedNow[$n] = 1; Note "Started $n (missing items only)" }
         }
         # External Libraries: keep Photo Sorter's own files and the Recycle Bin out, then scan each once per
