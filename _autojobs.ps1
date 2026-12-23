@@ -1,6 +1,7 @@
 # Photo Sorter: starts Immich's jobs by itself after Start, so nothing has to be clicked in Administration > Jobs.
 # Runs hidden from %TEMP% (never from the HDD, so it can't block ejecting) and quits by itself after Stop.
-#  - Scans each External Library once per Start (finds new photos).
+#  - Keeps Photo Sorter's own folder and the Recycle Bin out of the External Library.
+#  - Scans each External Library once per Start (finds new photos), after thumbnails are done.
 #  - Queues "Missing" for metadata and thumbnails, then, once those are done, for faces, smart search,
 #    text search (OCR) and video conversion, then face grouping and duplicates. A queue that already has
 #    work waiting is left alone, so nothing is done twice.
@@ -98,6 +99,24 @@ function Tune-Speed {
     } catch { Note "Could not raise concurrency: $($_.Exception.Message)" }
 }
 
+# Folders that must never be imported as photos: Photo Sorter's own folder (thumbnails, backups, best-shot
+# data) when the whole HDD is the photos folder, and Windows' Recycle Bin and system folder.
+function Set-Exclusions($lib) {
+    try {
+        $want = @('**/$RECYCLE.BIN/**', '**/System Volume Information/**', '**/.Trash-*/**')
+        if ($AppDir) {
+            $rel = ([System.IO.Path]::GetFullPath($AppDir)).TrimEnd('\', '.')
+            $rel = $rel.Substring((Split-Path -Qualifier $rel).Length).Trim('\').Replace('\', '/')
+            if ($rel) { $want = @("**/$rel/**") + $want }
+        }
+        $have = @($lib.exclusionPatterns | Where-Object { $_ })
+        $add = @($want | Where-Object { $have -notcontains $_ })
+        if ($add.Count -eq 0) { return }
+        Api 'PUT' "/libraries/$($lib.id)" @{ exclusionPatterns = @($have + $add) } | Out-Null
+        Note "Library '$($lib.name)': now skipping $($add -join ', ')"
+    } catch { Note "Could not set exclusions on library '$($lib.name)': $($_.Exception.Message)" }
+}
+
 # Each step runs once per Start, when the queues it depends on have finished.
 $steps = @(
     @{ Queue = 'metadataExtraction'; After = @() },
@@ -111,6 +130,9 @@ $steps = @(
 )
 $done = @{}
 $scanned = @{}
+$excluded = @{}
+$libs = @()
+$scanQueuedBefore = $false
 $tuned = $false
 $fails = 0
 $round = 0
@@ -144,16 +166,22 @@ while ($true) {
                 # wait for an earlier step to have been started (and finished) first
                 if ($a -ne 'library' -and $q.ContainsKey($a) -and -not $done.ContainsKey($a)) { $blocked = $true }
             }
-            # the library scan is queued below; let it show up in the counts before starting what depends on it
-            if ($round -lt 2 -and $s.After -contains 'library') { $blocked = $true }
+            # the library scan runs after thumbnails (see below); wait for it before what depends on it
+            if ($s.After -contains 'library' -and -not $scanQueuedBefore) { $blocked = $true }
             if ($blocked) { continue }
             if ($q[$n].Busy -gt 0) { $done[$n] = 1; Note "$n already has work queued; leaving it running"; continue }
             if (Send-Command $n 'start') { $done[$n] = 1; $startedNow[$n] = 1; Note "Started $n (missing items only)" }
         }
-        # External Libraries: scan each once per Start, so new photos on the HDD show up
+        # External Libraries: keep Photo Sorter's own files and the Recycle Bin out, then scan each once per
+        # Start so new photos on the HDD show up. The scan reads every file on the HDD, which starves
+        # thumbnails of the disk, so it waits until metadata and thumbnails have nothing left to do.
+        $scanQueuedBefore = ($libs.Count -gt 0 -and $scanned.Count -ge $libs.Count)
         $libs = @(Api 'GET' '/libraries')
+        foreach ($l in $libs) { if ($l.id -and -not $excluded.ContainsKey($l.id)) { Set-Exclusions $l; $excluded[$l.id] = 1 } }
+        $diskBusy = $false
+        foreach ($a in @('metadataExtraction', 'thumbnailGeneration')) { if ($startedNow.ContainsKey($a) -or ($q.ContainsKey($a) -and $q[$a].Busy -gt 0)) { $diskBusy = $true } }
         foreach ($l in $libs) {
-            if ($l.id -and -not $scanned.ContainsKey($l.id)) {
+            if ($l.id -and -not $diskBusy -and -not $scanned.ContainsKey($l.id)) {
                 try { Api 'POST' "/libraries/$($l.id)/scan" '{}' | Out-Null; Note "Scanning library '$($l.name)' for new photos"; $scanned[$l.id] = 1 }
                 catch { Note "Could not scan library '$($l.name)': $($_.Exception.Message)" }
             }
